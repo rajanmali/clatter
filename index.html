@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="A mirror made of springy wooden tiles you can move a light across." />
+    <meta name="theme-color" content="#0d0a08" />
+    <title>Clatter</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+    </script>
+  </head>
+  <body>
+    <canvas id="stage" aria-label="A mirror of wooden tiles showing you"></canvas>
+
+    <main id="overlay">
+      <h1>Clatter</h1>
+      <p>A mirror made of wooden tiles. Move, and they spring. Move the light, and you change.</p>
+      <button id="begin" type="button">Begin</button>
+      <button id="demo" type="button" class="link" hidden>Try the demo instead</button>
+      <p id="message" role="status"></p>
+      <p class="small">Your camera stays on your device. Nothing is recorded or sent.</p>
+    </main>
+
+    <p id="hint" role="status" hidden></p>
+    <div id="controls">
+      <button id="sound" type="button" class="chip" aria-pressed="true" hidden>Sound on</button>
+      <button id="source" type="button" class="chip" hidden>Demo</button>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
