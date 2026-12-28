@@ -1,9 +1,18 @@
-import { percentiles, followRange, normalise, tiltTargets, stepSprings } from "./core.js";
+import { percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickClacks } from "./core.js";
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
 import { createScene, gridFor } from "./scene.js";
+import { createAudio } from "./audio.js";
 
 const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };
 const MAX_TILT = 0.45; // radians
+const CLACK_THRESHOLD = 1.6; // tile speed (rad/s) that makes a sound
+const CLACK_COOLDOWN = 0.14; // seconds before the same tile can sound again
+const NOTES = 15; // three octaves of pentatonic across the width
+const PICKS_PER_FRAME = 4;
+
+const audio = createAudio();
+const pickIdx = new Int32Array(PICKS_PER_FRAME);
+const pickSpeed = new Float32Array(PICKS_PER_FRAME);
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage");
@@ -11,6 +20,7 @@ const overlay = $("overlay");
 const message = $("message");
 const hint = $("hint");
 const sourceBtn = $("source");
+const soundBtn = $("sound");
 
 let source = null;
 let engine = null;
@@ -30,6 +40,7 @@ function build() {
     pos: new Float32Array(n * 2),
     vel: new Float32Array(n * 2),
     target: new Float32Array(n * 2),
+    until: new Float32Array(n), // per-tile clack cooldown
     range: { lo: 0.1, hi: 0.9 },
     pct: [0, 1],
     dispose: () => view.dispose(),
@@ -91,6 +102,16 @@ function frame(now) {
   tiltTargets(bright, engine.cols, engine.rows, v.tile, light, MAX_TILT, engine.target);
   stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING);
   v.render(engine.pos, light.x, light.y);
+
+  const count = pickClacks(engine.vel, engine.cols * engine.rows, engine.until, now / 1000, CLACK_THRESHOLD, pickIdx, pickSpeed);
+  for (let k = 0; k < count; k++) {
+    const i = pickIdx[k];
+    const col = i % engine.cols;
+    engine.until[i] = now / 1000 + CLACK_COOLDOWN;
+    const step = Math.floor((col / engine.cols) * NOTES);
+    const level = Math.min(1, (pickSpeed[k] - CLACK_THRESHOLD) / 4 + 0.25);
+    audio.clack(pentatonicFreq(step), (col / (engine.cols - 1)) * 1.6 - 0.8, level);
+  }
 }
 
 async function start(useDemo) {
@@ -108,6 +129,7 @@ async function start(useDemo) {
   }
   overlay.hidden = true;
   sourceBtn.hidden = false;
+  soundBtn.hidden = false;
   sourceBtn.textContent = source.kind === "demo" ? "Use camera" : "Demo";
   hint.hidden = false;
   hint.textContent = "Move to ripple the tiles. " + (usingTilt ? "Tilt your phone to move the light." : "Move your pointer to move the light.");
@@ -115,12 +137,20 @@ async function start(useDemo) {
 }
 
 $("begin").addEventListener("click", async () => {
-  enableTilt(); // must be called from a user gesture on iOS
+  enableTilt(); // these two must be called from a user gesture
+  audio.resume();
   await start(false);
 });
 $("demo").addEventListener("click", () => {
   enableTilt();
+  audio.resume();
   start(true);
+});
+soundBtn.addEventListener("click", () => {
+  audio.resume();
+  audio.setMuted(!audio.muted);
+  soundBtn.textContent = audio.muted ? "Sound off" : "Sound on";
+  soundBtn.setAttribute("aria-pressed", String(!audio.muted));
 });
 sourceBtn.addEventListener("click", () => start(source?.kind !== "demo"));
 
@@ -140,3 +170,5 @@ requestAnimationFrame(frame);
 
 // ?demo skips the prompt, handy for testing without a camera
 if (new URLSearchParams(location.search).has("demo")) start(true);
+
+if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio };
