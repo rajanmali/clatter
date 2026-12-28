@@ -108,7 +108,7 @@ test("coupling spreads motion to neighbours", () => {
   assert.ok(pos[2 * 3] > 0, "right neighbour moved");
 });
 
-import { pentatonicFreq, pickClacks } from "../src/core.js";
+import { pentatonicFreq, pickMoving, motionEnergy } from "../src/core.js";
 
 test("pentatonicFreq doubles each octave and uses 5 notes per octave", () => {
   near(pentatonicFreq(0, 100), 100);
@@ -118,31 +118,30 @@ test("pentatonicFreq doubles each octave and uses 5 notes per octave", () => {
   assert.ok(pentatonicFreq(-1, 100) < 100, "negative steps go below the base");
 });
 
-test("pickClacks returns the fastest tiles above the threshold, fastest first", () => {
-  // speeds: 0.5, 3, 5, 1.5, 4  (all along x)
-  const vel = new Float32Array([0.5, 0, 3, 0, 5, 0, 1.5, 0, 4, 0]);
-  const until = new Float32Array(5);
-  const idx = new Int32Array(3);
-  const spd = new Float32Array(3);
-  const n = pickClacks(vel, 5, until, 0, 1, idx, spd);
-  assert.equal(n, 3);
-  assert.deepEqual(Array.from(idx), [2, 4, 1]);
-  assert.deepEqual(Array.from(spd), [5, 4, 3]);
+test("pickMoving only returns eligible tiles", () => {
+  // speeds: 0.1 (slow), 3, 3 (cooling), 3
+  const vel = new Float32Array([0.1, 0, 3, 0, 3, 0, 0, 3]);
+  const until = new Float32Array([0, 0, 10, 0]);
+  const seen = new Set();
+  for (let k = 0; k < 300; k++) seen.add(pickMoving(vel, 4, until, 1, 1));
+  assert.deepEqual([...seen].sort(), [1, 3]);
 });
 
-test("pickClacks skips cooling tiles and tiles below the threshold", () => {
-  const vel = new Float32Array([5, 0, 5, 0, 0.1, 0]);
-  const until = new Float32Array([10, 0, 0]);
-  const idx = new Int32Array(4);
-  const spd = new Float32Array(4);
-  const n = pickClacks(vel, 3, until, 1, 1, idx, spd);
-  assert.equal(n, 1);
-  assert.equal(idx[0], 1);
+test("pickMoving is roughly uniform among moving tiles", () => {
+  const n = 4;
+  const vel = new Float32Array(n * 2).fill(0).map((_, i) => (i % 2 === 0 ? 3 : 0));
+  const counts = new Array(n).fill(0);
+  for (let k = 0; k < 4000; k++) counts[pickMoving(vel, n, new Float32Array(n), 0, 1)]++;
+  for (const c of counts) assert.ok(c > 800 && c < 1200, `count ${c}`);
 });
 
-test("pickClacks returns 0 when nothing is moving", () => {
-  const n = pickClacks(new Float32Array(8), 4, new Float32Array(4), 0, 1, new Int32Array(2), new Float32Array(2));
-  assert.equal(n, 0);
+test("pickMoving returns -1 when nothing moves", () => {
+  assert.equal(pickMoving(new Float32Array(8), 4, new Float32Array(4), 0, 1), -1);
+});
+
+test("motionEnergy is the mean speed", () => {
+  near(motionEnergy(new Float32Array([3, 4, 0, 0]), 2), 2.5);
+  assert.equal(motionEnergy(new Float32Array(0), 0), 0);
 });
 
 import { gridFor } from "../src/core.js";

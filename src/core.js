@@ -121,40 +121,42 @@ export function stepSprings(pos, vel, target, cols, rows, dt, p) {
 const PENTATONIC = [0, 2, 4, 7, 9];
 
 /** Frequency of a pentatonic step (0 = base, 5 = one octave up, and so on). */
-export function pentatonicFreq(step, base = 130.81) {
+export function pentatonicFreq(step, base = 98) {
   const oct = Math.floor(step / 5);
   const degree = PENTATONIC[((step % 5) + 5) % 5];
   return base * 2 ** (oct + degree / 12);
 }
 
 /**
- * Choose which tiles clack this frame: the fastest ones above `threshold`
- * that are not cooling down. `vel` is interleaved (x, y) for `n` tiles.
- * Writes tile indices (fastest first) into `outIdx` and their speeds into
- * `outSpeed`, and returns how many were chosen (at most outIdx.length).
+ * Pick one moving tile at random (uniformly, by reservoir sampling), skipping
+ * tiles that are cooling down or slower than `threshold`. Returns the tile index,
+ * or -1 if nothing is moving. `rand` returns 0..1 (injectable for tests).
+ * Random, not "the fastest", so the sound spreads across the surface like
+ * individual pieces among the many, instead of the same few tiles repeating.
  */
-export function pickClacks(vel, n, until, now, threshold, outIdx, outSpeed) {
-  const max = outIdx.length;
-  let count = 0;
+export function pickMoving(vel, n, until, now, threshold, rand = Math.random) {
+  let chosen = -1;
+  let seen = 0;
   for (let i = 0; i < n; i++) {
     if (until[i] > now) continue;
     const vx = vel[2 * i];
     const vy = vel[2 * i + 1];
-    const s = Math.sqrt(vx * vx + vy * vy);
-    if (s < threshold) continue;
-    if (count === max && s <= outSpeed[max - 1]) continue;
-    // insertion into a short list sorted by speed, fastest first
-    let j = count < max ? count : max - 1;
-    while (j > 0 && outSpeed[j - 1] < s) {
-      outSpeed[j] = outSpeed[j - 1];
-      outIdx[j] = outIdx[j - 1];
-      j--;
-    }
-    outSpeed[j] = s;
-    outIdx[j] = i;
-    if (count < max) count++;
+    if (vx * vx + vy * vy < threshold * threshold) continue;
+    seen++;
+    if (rand() * seen < 1) chosen = i;
   }
-  return count;
+  return chosen;
+}
+
+/** Mean tile speed (rad/s). A cheap measure of how much the whole surface is moving. */
+export function motionEnergy(vel, n) {
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const vx = vel[2 * i];
+    const vy = vel[2 * i + 1];
+    sum += Math.sqrt(vx * vx + vy * vy);
+  }
+  return n ? sum / n : 0;
 }
 
 /**
