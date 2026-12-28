@@ -144,3 +144,15 @@ test("pickClacks returns 0 when nothing is moving", () => {
   const n = pickClacks(new Float32Array(8), 4, new Float32Array(4), 0, 1, new Int32Array(2), new Float32Array(2));
   assert.equal(n, 0);
 });
+
+import { gridFor } from "../src/core.js";
+
+test("gridFor gives larger tiles and always covers the viewport", () => {
+  for (const [w, h] of [[1440, 900], [390, 844], [768, 1024], [3840, 2160], [200, 200]]) {
+    const { cols, rows } = gridFor(w, h);
+    assert.ok(cols >= 16 && cols <= 48, `cols ${cols}`);
+    assert.ok(rows / cols >= h / w - 1e-9, "grid is at least as tall as the view");
+  }
+  assert.equal(gridFor(1440, 900).cols, 48);
+  assert.equal(gridFor(390, 844).cols, 16);
+});

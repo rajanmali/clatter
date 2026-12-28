@@ -1,5 +1,6 @@
 // Three.js scene: a grid of wooden tiles lit by one movable light.
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 const TILE = 1; // world units between tile centres
 const FOV = 35;
@@ -48,13 +49,6 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-/** Pick a tile grid that fills the viewport. */
-export function gridFor(width, height) {
-  const cols = Math.max(36, Math.min(90, Math.round(width / 18)));
-  const rows = Math.max(1, Math.ceil(cols / (width / height)));
-  return { cols, rows };
-}
-
 export function createScene(canvas, cols, rows) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -83,7 +77,7 @@ export function createScene(canvas, cols, rows) {
 
   // Tiles: thin slabs with a gap, one instanced mesh.
   const n = cols * rows;
-  const geo = new THREE.BoxGeometry(TILE * 0.92, TILE * 0.92, TILE * 0.35);
+  const geo = new RoundedBoxGeometry(TILE * 0.93, TILE * 0.93, TILE * 0.4, 3, TILE * 0.16);
   const offsets = new Float32Array(n * 2);
   for (let i = 0; i < n * 2; i++) offsets[i] = Math.random();
   geo.setAttribute("aUvOffset", new THREE.InstancedBufferAttribute(offsets, 2));
