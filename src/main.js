@@ -19,12 +19,17 @@ const canvas = $("stage");
 const overlay = $("overlay");
 const message = $("message");
 const hint = $("hint");
-const sourceBtn = $("source");
-const soundBtn = $("sound");
+const settingsBtn = $("settings");
+const panel = $("panel");
+const optSound = $("opt-sound");
+const optLight = $("opt-light");
+const optDemo = $("opt-demo");
 
 let source = null;
 let engine = null;
 const light = { x: 0, y: 0, tx: 0, ty: 0 };
+const home = { x: 0, y: 0 }; // where the light rests unless the user takes control
+let followLight = false; // off until the user turns it on in the settings panel
 let usingTilt = false;
 
 function build() {
@@ -45,20 +50,27 @@ function build() {
     pct: [0, 1],
     dispose: () => view.dispose(),
   };
-  // start with the light up and to the left, like a window
-  light.tx = light.x = -view.halfW * 0.35;
-  light.ty = light.y = view.halfH * 0.4;
+  // rest with the light up and to the left, like a window
+  home.x = -view.halfW * 0.35;
+  home.y = view.halfH * 0.4;
+  light.tx = light.x = home.x;
+  light.ty = light.y = home.y;
+}
+
+function releaseLight() {
+  light.tx = home.x;
+  light.ty = home.y;
 }
 
 function setLightFromPointer(clientX, clientY) {
-  if (!engine) return;
+  if (!engine || !followLight || usingTilt) return;
   const v = engine.view;
   light.tx = (clientX / window.innerWidth - 0.5) * 2 * v.halfW;
   light.ty = -(clientY / window.innerHeight - 0.5) * 2 * v.halfH;
 }
 
 function onOrientation(ev) {
-  if (!engine || ev.gamma == null || ev.beta == null) return;
+  if (!engine || !followLight || ev.gamma == null || ev.beta == null) return;
   usingTilt = true;
   const v = engine.view;
   const clamp = (x) => Math.max(-1, Math.min(1, x));
@@ -66,14 +78,17 @@ function onOrientation(ev) {
   light.ty = clamp(-(ev.beta - 50) / 30) * v.halfH;
 }
 
+let tiltListening = false;
 async function enableTilt() {
   const D = window.DeviceOrientationEvent;
-  if (!D) return;
+  if (!D || tiltListening) return;
   try {
+    // iOS asks for permission, and only from a user gesture (the switch click)
     if (typeof D.requestPermission === "function") {
       if ((await D.requestPermission()) !== "granted") return;
     }
     window.addEventListener("deviceorientation", onOrientation);
+    tiltListening = true;
   } catch {
     /* tilt is optional */
   }
@@ -114,50 +129,89 @@ function frame(now) {
   }
 }
 
+function flash(text, ms = 6000) {
+  hint.textContent = text;
+  hint.hidden = false;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => (hint.hidden = true), ms);
+}
+
+/** Open the camera or the demo. Returns true if it worked. */
 async function start(useDemo) {
   message.textContent = "";
+  let next;
   try {
-    source?.stop();
-    source = useDemo ? createDemoSource() : await openCamera();
+    next = useDemo ? createDemoSource() : await openCamera();
   } catch (err) {
-    message.textContent =
+    const text =
       err?.name === "NotAllowedError"
         ? "Camera permission was denied. You can allow it in your browser settings, or try the demo."
         : `Could not open the camera. ${err?.message ?? ""}`.trim();
-    $("demo").hidden = false;
-    return;
+    if (overlay.hidden) flash(text);
+    else {
+      message.textContent = text;
+      $("demo").hidden = false;
+    }
+    return false;
   }
+  source?.stop();
+  source = next;
+  const first = !overlay.hidden;
   overlay.hidden = true;
-  sourceBtn.hidden = false;
-  soundBtn.hidden = false;
-  sourceBtn.textContent = source.kind === "demo" ? "Use camera" : "Demo";
-  hint.hidden = false;
-  hint.textContent = "Move to ripple the tiles. " + (usingTilt ? "Tilt your phone to move the light." : "Move your pointer to move the light.");
-  setTimeout(() => (hint.hidden = true), 6000);
+  settingsBtn.hidden = false;
+  optDemo.checked = source.kind === "demo";
+  if (first) flash("Move to ripple the tiles. Open the settings (top right) to move the light yourself.");
+  return true;
 }
 
-$("begin").addEventListener("click", async () => {
-  enableTilt(); // these two must be called from a user gesture
-  audio.resume();
-  await start(false);
+$("begin").addEventListener("click", () => {
+  audio.resume(); // needs a user gesture
+  start(false);
 });
 $("demo").addEventListener("click", () => {
-  enableTilt();
   audio.resume();
   start(true);
 });
-soundBtn.addEventListener("click", () => {
-  audio.resume();
-  audio.setMuted(!audio.muted);
-  soundBtn.textContent = audio.muted ? "Sound off" : "Sound on";
-  soundBtn.setAttribute("aria-pressed", String(!audio.muted));
-});
-sourceBtn.addEventListener("click", () => start(source?.kind !== "demo"));
 
-window.addEventListener("pointermove", (e) => {
-  if (!usingTilt) setLightFromPointer(e.clientX, e.clientY);
+// settings panel
+function setPanel(open) {
+  panel.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+  if (open) optSound.focus();
+}
+settingsBtn.addEventListener("click", () => setPanel(panel.hidden));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !panel.hidden) {
+    setPanel(false);
+    settingsBtn.focus();
+  }
 });
-window.addEventListener("pointerdown", (e) => setLightFromPointer(e.clientX, e.clientY));
+document.addEventListener("pointerdown", (e) => {
+  if (!panel.hidden && !panel.contains(e.target) && !settingsBtn.contains(e.target)) setPanel(false);
+});
+
+optSound.addEventListener("change", () => {
+  audio.resume();
+  audio.setMuted(!optSound.checked);
+});
+optLight.addEventListener("change", () => {
+  followLight = optLight.checked;
+  if (followLight) enableTilt(); // permission prompt on iOS, from this click
+  else {
+    usingTilt = false;
+    releaseLight();
+  }
+});
+optDemo.addEventListener("change", async () => {
+  const wantDemo = optDemo.checked;
+  if (!(await start(wantDemo))) optDemo.checked = !wantDemo;
+});
+
+window.addEventListener("pointermove", (e) => setLightFromPointer(e.clientX, e.clientY));
+window.addEventListener("pointerdown", (e) => {
+  if (panel.hidden || panel.contains(e.target)) return;
+  setLightFromPointer(e.clientX, e.clientY);
+});
 
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -171,4 +225,4 @@ requestAnimationFrame(frame);
 // ?demo skips the prompt, handy for testing without a camera
 if (new URLSearchParams(location.search).has("demo")) start(true);
 
-if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio };
+if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home };
