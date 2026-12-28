@@ -1,0 +1,47 @@
+# Clatter — Claude Instructions
+
+**Project:** A webcam mirror made of springy wooden tiles. It is inspired by Daniel Rozin's *Wooden Mirror* (1999) but is not a copy. It runs in the browser on a laptop webcam or a phone's front camera.
+
+## What makes it different from Rozin's piece
+
+1. **Inertia.** Each tile is a damped spring on two axes, not a direct brightness-to-angle mapping. Movement ripples and overshoots, and the surface settles when you stay still.
+2. **Sound.** Fast tiles clack. Pitch comes from a pentatonic scale by position, pan by column. You hear yourself move.
+3. **Movable light.** The tiles are real 3D objects lit by a light you move (drag, or tilt a phone). Tiles lean toward or away from that light, so the portrait changes with it.
+
+Keep all three. Do not add features that dilute them. Ideas for later (not in v1): memory/long exposure, adaptive tile resolution.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Rendering | Three.js (`InstancedMesh`), loaded from a pinned CDN URL through an import map |
+| Language | Plain ES modules, no build step, no framework |
+| Camera | `getUserMedia`, `facingMode: "user"` |
+| Audio | Web Audio API |
+| Tests | `node --test` on the pure logic in `src/core.js` |
+| Hosting | GitHub Pages (HTTPS is required for the camera on phones) |
+
+## Layout
+
+- `index.html`, `style.css` — page and overlay UI.
+- `src/core.js` — pure logic (spring step, tilt targets, brightness normalising, scale mapping). No DOM, no Three.js. All of it is unit tested.
+- `src/camera.js` — camera and demo source, sampling frames to a brightness grid.
+- `src/scene.js` — Three.js scene, tiles, light.
+- `src/audio.js` — clack voices.
+- `src/main.js` — wiring and the frame loop.
+
+## Rules
+
+- Put anything testable in `src/core.js`; keep browser code thin.
+- Phone first: check 390px wide and touch input before desktop.
+- Camera frames never leave the device. No network calls other than loading Three.js. No analytics.
+- There must be a working fallback when the camera is denied or missing (the demo source).
+- Keep the frame loop allocation-free (reuse typed arrays and objects).
+- This repo is public. No secrets or personal details in any file, commit or issue.
+
+## Workflow
+
+- [`AGENTS.md`](./AGENTS.md) — branches, commits, PRs and merging. Follow it.
+- Work one issue at a time, without parallel subagents, unless Rajan asks.
+- Run locally with `npm run dev` (serves on http://localhost:5173; `localhost` counts as a secure context so the camera works).
+- Before delivering any visual change, screenshot it at 1440, 768 and 390px wide and look at it.
