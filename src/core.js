@@ -117,3 +117,42 @@ export function stepSprings(pos, vel, target, cols, rows, dt, p) {
     }
   }
 }
+
+const PENTATONIC = [0, 2, 4, 7, 9];
+
+/** Frequency of a pentatonic step (0 = base, 5 = one octave up, and so on). */
+export function pentatonicFreq(step, base = 130.81) {
+  const oct = Math.floor(step / 5);
+  const degree = PENTATONIC[((step % 5) + 5) % 5];
+  return base * 2 ** (oct + degree / 12);
+}
+
+/**
+ * Choose which tiles clack this frame: the fastest ones above `threshold`
+ * that are not cooling down. `vel` is interleaved (x, y) for `n` tiles.
+ * Writes tile indices (fastest first) into `outIdx` and their speeds into
+ * `outSpeed`, and returns how many were chosen (at most outIdx.length).
+ */
+export function pickClacks(vel, n, until, now, threshold, outIdx, outSpeed) {
+  const max = outIdx.length;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (until[i] > now) continue;
+    const vx = vel[2 * i];
+    const vy = vel[2 * i + 1];
+    const s = Math.sqrt(vx * vx + vy * vy);
+    if (s < threshold) continue;
+    if (count === max && s <= outSpeed[max - 1]) continue;
+    // insertion into a short list sorted by speed, fastest first
+    let j = count < max ? count : max - 1;
+    while (j > 0 && outSpeed[j - 1] < s) {
+      outSpeed[j] = outSpeed[j - 1];
+      outIdx[j] = outIdx[j - 1];
+      j--;
+    }
+    outSpeed[j] = s;
+    outIdx[j] = i;
+    if (count < max) count++;
+  }
+  return count;
+}

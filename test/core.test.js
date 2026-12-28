@@ -107,3 +107,40 @@ test("coupling spreads motion to neighbours", () => {
   assert.ok(pos[2 * 1] > 0, "left neighbour moved");
   assert.ok(pos[2 * 3] > 0, "right neighbour moved");
 });
+
+import { pentatonicFreq, pickClacks } from "../src/core.js";
+
+test("pentatonicFreq doubles each octave and uses 5 notes per octave", () => {
+  near(pentatonicFreq(0, 100), 100);
+  near(pentatonicFreq(5, 100), 200);
+  near(pentatonicFreq(10, 100), 400);
+  near(pentatonicFreq(2, 100) / 100, 2 ** (4 / 12));
+  assert.ok(pentatonicFreq(-1, 100) < 100, "negative steps go below the base");
+});
+
+test("pickClacks returns the fastest tiles above the threshold, fastest first", () => {
+  // speeds: 0.5, 3, 5, 1.5, 4  (all along x)
+  const vel = new Float32Array([0.5, 0, 3, 0, 5, 0, 1.5, 0, 4, 0]);
+  const until = new Float32Array(5);
+  const idx = new Int32Array(3);
+  const spd = new Float32Array(3);
+  const n = pickClacks(vel, 5, until, 0, 1, idx, spd);
+  assert.equal(n, 3);
+  assert.deepEqual(Array.from(idx), [2, 4, 1]);
+  assert.deepEqual(Array.from(spd), [5, 4, 3]);
+});
+
+test("pickClacks skips cooling tiles and tiles below the threshold", () => {
+  const vel = new Float32Array([5, 0, 5, 0, 0.1, 0]);
+  const until = new Float32Array([10, 0, 0]);
+  const idx = new Int32Array(4);
+  const spd = new Float32Array(4);
+  const n = pickClacks(vel, 3, until, 1, 1, idx, spd);
+  assert.equal(n, 1);
+  assert.equal(idx[0], 1);
+});
+
+test("pickClacks returns 0 when nothing is moving", () => {
+  const n = pickClacks(new Float32Array(8), 4, new Float32Array(4), 0, 1, new Int32Array(2), new Float32Array(2));
+  assert.equal(n, 0);
+});
