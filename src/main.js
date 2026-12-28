@@ -2,6 +2,7 @@ import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings,
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
 import { createScene } from "./scene.js";
 import { createAudio } from "./audio.js";
+import { MATERIALS } from "./materials.js";
 
 const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };
 const MAX_TILT = 0.45; // radians
@@ -25,6 +26,15 @@ const optSound = $("opt-sound");
 const optLight = $("opt-light");
 const optDemo = $("opt-demo");
 
+let materialName = "wood";
+try {
+  const saved = localStorage.getItem("clatter.material");
+  if (saved && MATERIALS[saved]) materialName = saved;
+} catch {
+  /* storage can be blocked; the default is fine */
+}
+for (const r of document.querySelectorAll('input[name="material"]')) r.checked = r.value === materialName;
+
 let source = null;
 let engine = null;
 const light = { x: 0, y: 0, tx: 0, ty: 0 };
@@ -35,7 +45,7 @@ let usingTilt = false;
 function build() {
   engine?.dispose();
   const { cols, rows } = gridFor(window.innerWidth, window.innerHeight);
-  const view = createScene(canvas, cols, rows);
+  const view = createScene(canvas, cols, rows, materialName);
   const n = cols * rows;
   engine = {
     cols,
@@ -202,6 +212,17 @@ optLight.addEventListener("change", () => {
     releaseLight();
   }
 });
+for (const r of document.querySelectorAll('input[name="material"]')) {
+  r.addEventListener("change", () => {
+    materialName = r.value;
+    engine?.view.setMaterial(materialName);
+    try {
+      localStorage.setItem("clatter.material", materialName);
+    } catch {
+      /* not saved, still applied */
+    }
+  });
+}
 optDemo.addEventListener("change", async () => {
   const wantDemo = optDemo.checked;
   if (!(await start(wantDemo))) optDemo.checked = !wantDemo;

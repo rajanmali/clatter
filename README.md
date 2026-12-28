@@ -6,6 +6,7 @@ Inspired by [Daniel Rozin's *Wooden Mirror*](https://en.wikipedia.org/wiki/Danie
 
 - **Inertia.** Tiles are springs. Move fast and the surface ripples; stay still and it settles.
 - **Sound.** Tiles clack as they move, tuned to a pentatonic scale across the surface.
+- **Materials.** Wood, gold or gunmetal, with every tile a slightly different shade.
 - **A light you can move.** Turn on "Light follows pointer or phone tilt" in the settings panel, and the portrait changes as the light moves.
 
 Everything runs in your browser. Camera frames never leave your device.
