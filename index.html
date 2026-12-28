@@ -32,6 +32,12 @@
     <div id="controls">
       <button id="settings" type="button" class="chip" aria-expanded="false" aria-controls="panel" hidden>Settings</button>
       <section id="panel" aria-label="Settings" hidden>
+        <fieldset class="materials">
+          <legend>Material</legend>
+          <label><input type="radio" name="material" value="wood" checked /><span class="swatch wood"></span><span>Wood</span></label>
+          <label><input type="radio" name="material" value="gold" /><span class="swatch gold"></span><span>Gold</span></label>
+          <label><input type="radio" name="material" value="gunmetal" /><span class="swatch gunmetal"></span><span>Gunmetal</span></label>
+        </fieldset>
         <label class="row"><input id="opt-sound" type="checkbox" checked /><span>Sound</span></label>
         <label class="row"><input id="opt-light" type="checkbox" /><span>Light follows pointer or phone tilt</span></label>
         <label class="row"><input id="opt-demo" type="checkbox" /><span>Use the demo instead of the camera</span></label>
