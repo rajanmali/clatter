@@ -1,36 +1,52 @@
-import { percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickClacks } from "./core.js";
+import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickMoving, motionEnergy } from "./core.js";
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
-import { createScene, gridFor } from "./scene.js";
+import { createScene } from "./scene.js";
 import { createAudio } from "./audio.js";
+import { MATERIALS } from "./materials.js";
 
 const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };
 const MAX_TILT = 0.45; // radians
-const CLACK_THRESHOLD = 1.6; // tile speed (rad/s) that makes a sound
-const CLACK_COOLDOWN = 0.14; // seconds before the same tile can sound again
-const NOTES = 15; // three octaves of pentatonic across the width
-const PICKS_PER_FRAME = 4;
+const THOCK_THRESHOLD = 0.9; // tile speed (rad/s) needed to be heard
+const THOCK_COOLDOWN = 0.35; // seconds before the same tile can sound again
+const THOCK_MAX_RATE = 9; // at most this many individual thocks per second, however busy
+const ENERGY_FLOOR = 0.08; // below this mean speed (camera noise) the surface counts as still
+const ENERGY_FULL = 2.0; // mean tile speed that counts as "everything is moving"
+const NOTES = 10; // two octaves of pentatonic across the width
 
 const audio = createAudio();
-const pickIdx = new Int32Array(PICKS_PER_FRAME);
-const pickSpeed = new Float32Array(PICKS_PER_FRAME);
+let thockBudget = 0; // fractional thocks owed, so a rate in thocks per second works at any frame rate
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage");
 const overlay = $("overlay");
 const message = $("message");
 const hint = $("hint");
-const sourceBtn = $("source");
-const soundBtn = $("sound");
+const settingsBtn = $("settings");
+const panel = $("panel");
+const optSound = $("opt-sound");
+const optLight = $("opt-light");
+const optDemo = $("opt-demo");
+
+let materialName = "wood";
+try {
+  const saved = localStorage.getItem("clatter.material");
+  if (saved && MATERIALS[saved]) materialName = saved;
+} catch {
+  /* storage can be blocked; the default is fine */
+}
+for (const r of document.querySelectorAll('input[name="material"]')) r.checked = r.value === materialName;
 
 let source = null;
 let engine = null;
 const light = { x: 0, y: 0, tx: 0, ty: 0 };
+const home = { x: 0, y: 0 }; // where the light rests unless the user takes control
+let followLight = false; // off until the user turns it on in the settings panel
 let usingTilt = false;
 
 function build() {
   engine?.dispose();
   const { cols, rows } = gridFor(window.innerWidth, window.innerHeight);
-  const view = createScene(canvas, cols, rows);
+  const view = createScene(canvas, cols, rows, materialName);
   const n = cols * rows;
   engine = {
     cols,
@@ -45,20 +61,27 @@ function build() {
     pct: [0, 1],
     dispose: () => view.dispose(),
   };
-  // start with the light up and to the left, like a window
-  light.tx = light.x = -view.halfW * 0.35;
-  light.ty = light.y = view.halfH * 0.4;
+  // rest with the light up and to the left, like a window
+  home.x = -view.halfW * 0.35;
+  home.y = view.halfH * 0.4;
+  light.tx = light.x = home.x;
+  light.ty = light.y = home.y;
+}
+
+function releaseLight() {
+  light.tx = home.x;
+  light.ty = home.y;
 }
 
 function setLightFromPointer(clientX, clientY) {
-  if (!engine) return;
+  if (!engine || !followLight || usingTilt) return;
   const v = engine.view;
   light.tx = (clientX / window.innerWidth - 0.5) * 2 * v.halfW;
   light.ty = -(clientY / window.innerHeight - 0.5) * 2 * v.halfH;
 }
 
 function onOrientation(ev) {
-  if (!engine || ev.gamma == null || ev.beta == null) return;
+  if (!engine || !followLight || ev.gamma == null || ev.beta == null) return;
   usingTilt = true;
   const v = engine.view;
   const clamp = (x) => Math.max(-1, Math.min(1, x));
@@ -66,14 +89,17 @@ function onOrientation(ev) {
   light.ty = clamp(-(ev.beta - 50) / 30) * v.halfH;
 }
 
+let tiltListening = false;
 async function enableTilt() {
   const D = window.DeviceOrientationEvent;
-  if (!D) return;
+  if (!D || tiltListening) return;
   try {
+    // iOS asks for permission, and only from a user gesture (the switch click)
     if (typeof D.requestPermission === "function") {
       if ((await D.requestPermission()) !== "granted") return;
     }
     window.addEventListener("deviceorientation", onOrientation);
+    tiltListening = true;
   } catch {
     /* tilt is optional */
   }
@@ -103,61 +129,117 @@ function frame(now) {
   stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING);
   v.render(engine.pos, light.x, light.y);
 
-  const count = pickClacks(engine.vel, engine.cols * engine.rows, engine.until, now / 1000, CLACK_THRESHOLD, pickIdx, pickSpeed);
-  for (let k = 0; k < count; k++) {
-    const i = pickIdx[k];
+  // sound: a wave-like swell for the whole surface, plus a few individual thocks
+  const n = engine.cols * engine.rows;
+  const energy = motionEnergy(engine.vel, n);
+  const level = Math.max(0, Math.min(1, (energy - ENERGY_FLOOR) / (ENERGY_FULL - ENERGY_FLOOR)));
+  audio.swell(level);
+  thockBudget = Math.min(2, thockBudget + Math.min(THOCK_MAX_RATE, level * 14) * dt);
+  while (thockBudget >= 1) {
+    thockBudget -= 1;
+    const i = pickMoving(engine.vel, n, engine.until, now / 1000, THOCK_THRESHOLD);
+    if (i < 0) break;
+    engine.until[i] = now / 1000 + THOCK_COOLDOWN;
     const col = i % engine.cols;
-    engine.until[i] = now / 1000 + CLACK_COOLDOWN;
-    const step = Math.floor((col / engine.cols) * NOTES);
-    const level = Math.min(1, (pickSpeed[k] - CLACK_THRESHOLD) / 4 + 0.25);
-    audio.clack(pentatonicFreq(step), (col / (engine.cols - 1)) * 1.6 - 0.8, level);
+    const speed = Math.hypot(engine.vel[2 * i], engine.vel[2 * i + 1]);
+    audio.thock(pentatonicFreq(Math.floor((col / engine.cols) * NOTES)), (col / (engine.cols - 1)) * 1.4 - 0.7, Math.min(1, 0.3 + speed / 5));
   }
 }
 
+function flash(text, ms = 6000) {
+  hint.textContent = text;
+  hint.hidden = false;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => (hint.hidden = true), ms);
+}
+
+/** Open the camera or the demo. Returns true if it worked. */
 async function start(useDemo) {
   message.textContent = "";
+  let next;
   try {
-    source?.stop();
-    source = useDemo ? createDemoSource() : await openCamera();
+    next = useDemo ? createDemoSource() : await openCamera();
   } catch (err) {
-    message.textContent =
+    const text =
       err?.name === "NotAllowedError"
         ? "Camera permission was denied. You can allow it in your browser settings, or try the demo."
         : `Could not open the camera. ${err?.message ?? ""}`.trim();
-    $("demo").hidden = false;
-    return;
+    if (overlay.hidden) flash(text);
+    else {
+      message.textContent = text;
+      $("demo").hidden = false;
+    }
+    return false;
   }
+  source?.stop();
+  source = next;
+  const first = !overlay.hidden;
   overlay.hidden = true;
-  sourceBtn.hidden = false;
-  soundBtn.hidden = false;
-  sourceBtn.textContent = source.kind === "demo" ? "Use camera" : "Demo";
-  hint.hidden = false;
-  hint.textContent = "Move to ripple the tiles. " + (usingTilt ? "Tilt your phone to move the light." : "Move your pointer to move the light.");
-  setTimeout(() => (hint.hidden = true), 6000);
+  settingsBtn.hidden = false;
+  optDemo.checked = source.kind === "demo";
+  if (first) flash("Move to ripple the tiles. Open the settings (top right) to move the light yourself.");
+  return true;
 }
 
-$("begin").addEventListener("click", async () => {
-  enableTilt(); // these two must be called from a user gesture
-  audio.resume();
-  await start(false);
+$("begin").addEventListener("click", () => {
+  audio.resume(); // needs a user gesture
+  start(false);
 });
 $("demo").addEventListener("click", () => {
-  enableTilt();
   audio.resume();
   start(true);
 });
-soundBtn.addEventListener("click", () => {
-  audio.resume();
-  audio.setMuted(!audio.muted);
-  soundBtn.textContent = audio.muted ? "Sound off" : "Sound on";
-  soundBtn.setAttribute("aria-pressed", String(!audio.muted));
-});
-sourceBtn.addEventListener("click", () => start(source?.kind !== "demo"));
 
-window.addEventListener("pointermove", (e) => {
-  if (!usingTilt) setLightFromPointer(e.clientX, e.clientY);
+// settings panel
+function setPanel(open) {
+  panel.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+  if (open) optSound.focus();
+}
+settingsBtn.addEventListener("click", () => setPanel(panel.hidden));
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !panel.hidden) {
+    setPanel(false);
+    settingsBtn.focus();
+  }
 });
-window.addEventListener("pointerdown", (e) => setLightFromPointer(e.clientX, e.clientY));
+document.addEventListener("pointerdown", (e) => {
+  if (!panel.hidden && !panel.contains(e.target) && !settingsBtn.contains(e.target)) setPanel(false);
+});
+
+optSound.addEventListener("change", () => {
+  audio.resume();
+  audio.setMuted(!optSound.checked);
+});
+optLight.addEventListener("change", () => {
+  followLight = optLight.checked;
+  if (followLight) enableTilt(); // permission prompt on iOS, from this click
+  else {
+    usingTilt = false;
+    releaseLight();
+  }
+});
+for (const r of document.querySelectorAll('input[name="material"]')) {
+  r.addEventListener("change", () => {
+    materialName = r.value;
+    engine?.view.setMaterial(materialName);
+    try {
+      localStorage.setItem("clatter.material", materialName);
+    } catch {
+      /* not saved, still applied */
+    }
+  });
+}
+optDemo.addEventListener("change", async () => {
+  const wantDemo = optDemo.checked;
+  if (!(await start(wantDemo))) optDemo.checked = !wantDemo;
+});
+
+window.addEventListener("pointermove", (e) => setLightFromPointer(e.clientX, e.clientY));
+window.addEventListener("pointerdown", (e) => {
+  if (panel.hidden || panel.contains(e.target)) return;
+  setLightFromPointer(e.clientX, e.clientY);
+});
 
 let resizeTimer;
 window.addEventListener("resize", () => {
@@ -171,4 +253,4 @@ requestAnimationFrame(frame);
 // ?demo skips the prompt, handy for testing without a camera
 if (new URLSearchParams(location.search).has("demo")) start(true);
 
-if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio };
+if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home, energy: () => motionEnergy(engine.vel, engine.cols * engine.rows) };

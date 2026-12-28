@@ -1,5 +1,8 @@
 // Three.js scene: a grid of wooden tiles lit by one movable light.
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { MATERIALS, shade } from "./materials.js";
 
 const TILE = 1; // world units between tile centres
 const FOV = 35;
@@ -16,14 +19,41 @@ function woodTexture() {
     for (let x = 0; x < n; x++) {
       const u = x / n;
       const v = y / n;
-      let g = Math.sin(TAU * (5 * u + 0.6 * Math.sin(TAU * (2 * v + 0.2)) + 0.35 * Math.sin(TAU * (3 * u + v))));
-      g = 0.5 + 0.5 * g;
-      const fine = 0.5 + 0.5 * Math.sin(TAU * (19 * u + 0.9 * Math.sin(TAU * (4 * v))));
-      const t = 0.62 * g + 0.2 * fine + 0.18 * Math.random();
+      // long, nearly straight grain lines with a gentle wave
+      const g = 0.5 + 0.5 * Math.sin(TAU * (5 * u + 0.18 * Math.sin(TAU * v) + 0.06 * Math.sin(TAU * (2 * v + 0.3))));
+      const fine = 0.5 + 0.5 * Math.sin(TAU * (16 * u + 0.12 * Math.sin(TAU * v + 1)));
+      const t = 0.58 * g + 0.3 * fine + 0.12 * Math.random();
       const i = (y * n + x) * 4;
       img.data[i] = 120 + 110 * t;
       img.data[i + 1] = 78 + 82 * t;
       img.data[i + 2] = 40 + 52 * t;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function brushedTexture() {
+  // Fine horizontal streaks. Depends only on the row (plus a faint wobble along x),
+  // so it tiles, and a per-tile UV offset gives each tile its own streak pattern.
+  const n = 128;
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(n, n);
+  const rows = Array.from({ length: n }, () => Math.random());
+  for (let y = 0; y < n; y++) {
+    const streak = 0.55 * rows[y] + 0.25 * rows[(y + 1) % n] + 0.2 * rows[(y + n - 1) % n];
+    for (let x = 0; x < n; x++) {
+      const wobble = 0.5 + 0.5 * Math.sin((Math.PI * 2 * 3 * x) / n + rows[y] * 6);
+      const v = 0.62 + 0.3 * streak + 0.08 * wobble;
+      const i = (y * n + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.min(255, v * 255);
       img.data[i + 3] = 255;
     }
   }
@@ -48,14 +78,7 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-/** Pick a tile grid that fills the viewport. */
-export function gridFor(width, height) {
-  const cols = Math.max(36, Math.min(90, Math.round(width / 18)));
-  const rows = Math.max(1, Math.ceil(cols / (width / height)));
-  return { cols, rows };
-}
-
-export function createScene(canvas, cols, rows) {
+export function createScene(canvas, cols, rows, materialName = "wood") {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -83,11 +106,15 @@ export function createScene(canvas, cols, rows) {
 
   // Tiles: thin slabs with a gap, one instanced mesh.
   const n = cols * rows;
-  const geo = new THREE.BoxGeometry(TILE * 0.92, TILE * 0.92, TILE * 0.35);
+  const geo = new RoundedBoxGeometry(TILE * 0.93, TILE * 0.93, TILE * 0.4, 3, TILE * 0.16);
   const offsets = new Float32Array(n * 2);
   for (let i = 0; i < n * 2; i++) offsets[i] = Math.random();
   geo.setAttribute("aUvOffset", new THREE.InstancedBufferAttribute(offsets, 2));
-  const mat = new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.5, metalness: 0 });
+  const textures = { wood: woodTexture(), brushed: brushedTexture() };
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; // gives metal something to reflect
+  pmrem.dispose();
+  const mat = new THREE.MeshStandardMaterial({ map: textures.wood, envMap });
   mat.onBeforeCompile = (shader) => {
     shader.vertexShader = "attribute vec2 aUvOffset;\n" + shader.vertexShader.replace(
       "#include <uv_vertex>",
@@ -96,12 +123,26 @@ export function createScene(canvas, cols, rows) {
   };
   const mesh = new THREE.InstancedMesh(geo, mat, n);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+  // each tile keeps three fixed random numbers, which set its own shade in any material
+  const seeds = new Float32Array(n * 3).map(() => Math.random());
+  const hsl = { h: 0, s: 0, l: 0 };
   const color = new THREE.Color();
-  for (let i = 0; i < n; i++) {
-    // each piece of wood is a slightly different tone
-    color.setHSL(0.075 + Math.random() * 0.025, 0.35 + Math.random() * 0.2, 0.62 + Math.random() * 0.22);
-    mesh.setColorAt(i, color);
+  function setMaterial(name) {
+    const m = MATERIALS[name] ?? MATERIALS.wood;
+    mat.map = textures[m.texture];
+    mat.metalness = m.metalness;
+    mat.roughness = m.roughness;
+    mat.envMapIntensity = m.env;
+    mat.needsUpdate = true;
+    for (let i = 0; i < n; i++) {
+      shade(m, seeds[3 * i], seeds[3 * i + 1], seeds[3 * i + 2], hsl);
+      color.setHSL(hsl.h, hsl.s, hsl.l);
+      mesh.setColorAt(i, color);
+    }
+    mesh.instanceColor.needsUpdate = true;
   }
+  setMaterial(materialName);
   scene.add(mesh);
 
   const x0 = -((cols - 1) / 2) * TILE;
@@ -127,6 +168,7 @@ export function createScene(canvas, cols, rows) {
     halfH: viewH / 2,
     lightZ,
     resize,
+    setMaterial,
     /** `pos` is interleaved (x, y) tilt in radians per tile. */
     render(pos, lightX, lightY) {
       light.position.set(lightX, lightY, lightZ);
@@ -147,7 +189,9 @@ export function createScene(canvas, cols, rows) {
     },
     dispose() {
       geo.dispose();
-      mat.map.dispose();
+      textures.wood.dispose();
+      textures.brushed.dispose();
+      envMap.dispose();
       mat.dispose();
       mesh.dispose();
       renderer.dispose();

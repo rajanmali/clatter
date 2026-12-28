@@ -6,7 +6,7 @@
 
 1. **Inertia.** Each tile is a damped spring on two axes, not a direct brightness-to-angle mapping. Movement ripples and overshoots, and the surface settles when you stay still.
 2. **Sound.** Fast tiles clack. Pitch comes from a pentatonic scale by position, pan by column. You hear yourself move.
-3. **Movable light.** The tiles are real 3D objects lit by a light you move (drag, or tilt a phone). Tiles lean toward or away from that light, so the portrait changes with it.
+3. **Movable light.** The tiles are real 3D objects lit by a light. Tiles lean toward or away from it, so the portrait changes with it. The light rests at a fixed spot; the user opts in to moving it (pointer, or phone tilt) with the "Light follows pointer or phone tilt" switch in the settings panel.
 
 Keep all three. Do not add features that dilute them. Ideas for later (not in v1): memory/long exposure, adaptive tile resolution.
 
@@ -23,7 +23,7 @@ Keep all three. Do not add features that dilute them. Ideas for later (not in v1
 
 ## Layout
 
-- `index.html`, `style.css` — page and overlay UI.
+- `index.html`, `style.css` — page, start overlay and settings panel (sound, light control, demo/camera, and material when added).
 - `src/core.js` — pure logic (spring step, tilt targets, brightness normalising, scale mapping). No DOM, no Three.js. All of it is unit tested.
 - `src/camera.js` — camera and demo source, sampling frames to a brightness grid.
 - `src/scene.js` — Three.js scene, tiles, light.
