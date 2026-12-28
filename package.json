@@ -1,0 +1,13 @@
+{
+  "name": "clatter",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A webcam mirror made of springy wooden tiles you can hear, lit by a light you move.",
+  "scripts": {
+    "dev": "python3 -m http.server 5173",
+    "check": "node --check src/*.js",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}
