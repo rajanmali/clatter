@@ -1,4 +1,4 @@
-import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickClacks } from "./core.js";
+import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickMoving, motionEnergy } from "./core.js";
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
 import { createScene } from "./scene.js";
 import { createAudio } from "./audio.js";
@@ -6,14 +6,15 @@ import { MATERIALS } from "./materials.js";
 
 const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };
 const MAX_TILT = 0.45; // radians
-const CLACK_THRESHOLD = 1.6; // tile speed (rad/s) that makes a sound
-const CLACK_COOLDOWN = 0.14; // seconds before the same tile can sound again
-const NOTES = 15; // three octaves of pentatonic across the width
-const PICKS_PER_FRAME = 4;
+const THOCK_THRESHOLD = 0.9; // tile speed (rad/s) needed to be heard
+const THOCK_COOLDOWN = 0.35; // seconds before the same tile can sound again
+const THOCK_MAX_RATE = 9; // at most this many individual thocks per second, however busy
+const ENERGY_FLOOR = 0.08; // below this mean speed (camera noise) the surface counts as still
+const ENERGY_FULL = 2.0; // mean tile speed that counts as "everything is moving"
+const NOTES = 10; // two octaves of pentatonic across the width
 
 const audio = createAudio();
-const pickIdx = new Int32Array(PICKS_PER_FRAME);
-const pickSpeed = new Float32Array(PICKS_PER_FRAME);
+let thockBudget = 0; // fractional thocks owed, so a rate in thocks per second works at any frame rate
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("stage");
@@ -128,14 +129,20 @@ function frame(now) {
   stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING);
   v.render(engine.pos, light.x, light.y);
 
-  const count = pickClacks(engine.vel, engine.cols * engine.rows, engine.until, now / 1000, CLACK_THRESHOLD, pickIdx, pickSpeed);
-  for (let k = 0; k < count; k++) {
-    const i = pickIdx[k];
+  // sound: a wave-like swell for the whole surface, plus a few individual thocks
+  const n = engine.cols * engine.rows;
+  const energy = motionEnergy(engine.vel, n);
+  const level = Math.max(0, Math.min(1, (energy - ENERGY_FLOOR) / (ENERGY_FULL - ENERGY_FLOOR)));
+  audio.swell(level);
+  thockBudget = Math.min(2, thockBudget + Math.min(THOCK_MAX_RATE, level * 14) * dt);
+  while (thockBudget >= 1) {
+    thockBudget -= 1;
+    const i = pickMoving(engine.vel, n, engine.until, now / 1000, THOCK_THRESHOLD);
+    if (i < 0) break;
+    engine.until[i] = now / 1000 + THOCK_COOLDOWN;
     const col = i % engine.cols;
-    engine.until[i] = now / 1000 + CLACK_COOLDOWN;
-    const step = Math.floor((col / engine.cols) * NOTES);
-    const level = Math.min(1, (pickSpeed[k] - CLACK_THRESHOLD) / 4 + 0.25);
-    audio.clack(pentatonicFreq(step), (col / (engine.cols - 1)) * 1.6 - 0.8, level);
+    const speed = Math.hypot(engine.vel[2 * i], engine.vel[2 * i + 1]);
+    audio.thock(pentatonicFreq(Math.floor((col / engine.cols) * NOTES)), (col / (engine.cols - 1)) * 1.4 - 0.7, Math.min(1, 0.3 + speed / 5));
   }
 }
 
@@ -246,4 +253,4 @@ requestAnimationFrame(frame);
 // ?demo skips the prompt, handy for testing without a camera
 if (new URLSearchParams(location.search).has("demo")) start(true);
 
-if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home };
+if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home, energy: () => motionEnergy(engine.vel, engine.cols * engine.rows) };
