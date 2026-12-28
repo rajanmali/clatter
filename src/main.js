@@ -1,6 +1,6 @@
-import { percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickClacks } from "./core.js";
+import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickClacks } from "./core.js";
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
-import { createScene, gridFor } from "./scene.js";
+import { createScene } from "./scene.js";
 import { createAudio } from "./audio.js";
 
 const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };

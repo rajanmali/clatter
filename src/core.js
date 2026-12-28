@@ -156,3 +156,13 @@ export function pickClacks(vel, n, until, now, threshold, outIdx, outSpeed) {
   }
   return count;
 }
+
+/**
+ * Pick a tile grid that fills the viewport. Tiles are about 30px wide, with
+ * at least 16 and at most 48 columns; rows are rounded up so nothing is left bare.
+ */
+export function gridFor(width, height) {
+  const cols = Math.max(16, Math.min(48, Math.round(width / 30)));
+  const rows = Math.max(1, Math.ceil(cols / (width / height)));
+  return { cols, rows };
+}
