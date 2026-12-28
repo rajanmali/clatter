@@ -30,8 +30,12 @@
 
     <p id="hint" role="status" hidden></p>
     <div id="controls">
-      <button id="sound" type="button" class="chip" aria-pressed="true" hidden>Sound on</button>
-      <button id="source" type="button" class="chip" hidden>Demo</button>
+      <button id="settings" type="button" class="chip" aria-expanded="false" aria-controls="panel" hidden>Settings</button>
+      <section id="panel" aria-label="Settings" hidden>
+        <label class="row"><input id="opt-sound" type="checkbox" checked /><span>Sound</span></label>
+        <label class="row"><input id="opt-light" type="checkbox" /><span>Light follows pointer or phone tilt</span></label>
+        <label class="row"><input id="opt-demo" type="checkbox" /><span>Use the demo instead of the camera</span></label>
+      </section>
     </div>
 
     <script type="module" src="src/main.js"></script>
