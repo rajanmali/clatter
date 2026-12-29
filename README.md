@@ -1,6 +1,6 @@
 # Clatter
 
-A mirror made of wooden tiles. Your webcam (or a phone's front camera) turns into a surface of tiles that tilt toward or away from a light, so your portrait appears in wood.
+A mirror made of wooden tiles. Your webcam (or a phone's front camera) turns into a round mirror of 4,000 to 11,000 small tiles that tilt toward or away from a light, so your portrait appears in wood.
 
 Inspired by [Daniel Rozin's *Wooden Mirror*](https://en.wikipedia.org/wiki/Daniel_Rozin) (1999). Clatter is not a copy. It adds three things:
 

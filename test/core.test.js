@@ -144,14 +144,63 @@ test("motionEnergy is the mean speed", () => {
   assert.equal(motionEnergy(new Float32Array(0), 0), 0);
 });
 
-import { gridFor } from "../src/core.js";
+import { gridFor, circleMask, contrastCurve } from "../src/core.js";
 
-test("gridFor gives larger tiles and always covers the viewport", () => {
+test("gridFor is square, sized by the smaller screen side, and has enough tiles for a face", () => {
   for (const [w, h] of [[1440, 900], [390, 844], [768, 1024], [3840, 2160], [200, 200]]) {
     const { cols, rows } = gridFor(w, h);
-    assert.ok(cols >= 16 && cols <= 48, `cols ${cols}`);
-    assert.ok(rows / cols >= h / w - 1e-9, "grid is at least as tall as the view");
+    assert.equal(cols, rows);
+    assert.ok(cols >= 72 && cols <= 120, `cols ${cols}`);
   }
-  assert.equal(gridFor(1440, 900).cols, 48);
-  assert.equal(gridFor(390, 844).cols, 16);
+  assert.equal(gridFor(1440, 900).cols, 120);
+  assert.equal(gridFor(390, 844).cols, 72);
+  assert.equal(gridFor(1440, 900).cols, gridFor(900, 1440).cols, "orientation does not matter");
+});
+
+test("circleMask keeps about pi/4 of the cells, all inside the circle", () => {
+  const { active, cells, count } = circleMask(100, 100);
+  assert.equal(cells.length, count);
+  assert.ok(Math.abs(count / 10000 - Math.PI / 4) < 0.02, `fraction ${count / 10000}`);
+  assert.equal(active[0], 0, "a corner is out");
+  assert.equal(active[50 * 100 + 50], 1, "the centre is in");
+  assert.equal(active[0 * 100 + 50], 1, "the middle of the top edge touches the circle");
+  for (const i of cells) assert.equal(active[i], 1);
+});
+
+test("circleMask handles a non-square grid and a smaller fill", () => {
+  const wide = circleMask(40, 20);
+  assert.equal(wide.active[10 * 40 + 0], 0, "the circle is limited by the smaller side");
+  assert.ok(circleMask(100, 100, 0.5).count < circleMask(100, 100, 1).count / 3);
+});
+
+test("tiltTargets leaves cells outside the mask at zero", () => {
+  const { active } = circleMask(5, 5);
+  const t = tiltTargets(new Float32Array(25).fill(1), 5, 5, 1, { x: 10, y: 0 }, 0.5, new Float32Array(50).fill(9), active);
+  assert.equal(t[0], 9, "masked cells are not written at all");
+  assert.ok(t[2 * 12] > 0.4, "the centre cell is written");
+});
+
+test("stepSprings skips masked cells and treats them as walls", () => {
+  const cols = 3;
+  const active = Uint8Array.from([1, 1, 0]);
+  const pos = new Float32Array(cols * 2);
+  const vel = new Float32Array(cols * 2);
+  pos[2 * 2] = 0.9; // the masked cell holds a value that must not leak in
+  const target = new Float32Array(cols * 2);
+  const p = { stiffness: 0, damping: 0, coupling: 60 };
+  for (let i = 0; i < 20; i++) stepSprings(pos, vel, target, cols, 1, 1 / 60, p, active);
+  near(pos[2 * 2], 0.9, 1e-6);
+  assert.equal(pos[2 * 1], 0, "its active neighbour does not feel it");
+});
+
+test("motionEnergy can average over a count smaller than n", () => {
+  near(motionEnergy(new Float32Array([2, 0, 2, 0, 0, 0, 0, 0]), 4, 2), 2);
+});
+
+test("contrastCurve is the identity at amount 0 and pushes mid-tones apart", () => {
+  near(contrastCurve(0.3, 0), 0.3);
+  near(contrastCurve(0, 0.7), 0);
+  near(contrastCurve(1, 0.7), 1);
+  near(contrastCurve(0.5, 0.7), 0.5);
+  assert.ok(contrastCurve(0.3, 0.7) < 0.3 && contrastCurve(0.7, 0.7) > 0.7);
 });
