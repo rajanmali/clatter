@@ -1,29 +1,24 @@
 // Wooden clacks, inspired by the kokiriko (Japanese bamboo clappers). Two layers:
 //   clack  a dry, bright strike: a few damped wood modes, a noise tick, and a small low thud
 //   swell  a quiet wooden rustle that rises and falls with how much the surface moves
-const MAX_VOICES = 14;
-const MASTER = 0.7;
+import { VOICES } from "./voices.js";
 
-// Partials of a free-free bar relative to the fundamental, with how loud and how long each rings.
-// A struck wooden bar rings at 1 : 2.76 : 5.40 : 8.93, which is why wood sounds like wood, not a bell.
-export const MODES = [
-  { ratio: 1, gain: 1, tau: 0.03 },
-  { ratio: 2.76, gain: 0.9, tau: 0.018 },
-  { ratio: 5.4, gain: 0.6, tau: 0.009 },
-];
-export const THUD = { from: 118, to: 62, drop: 0.06, tau: 0.075, gain: 0.25 }; // the tiny bit of bass
+const MAX_VOICES = 14;
+const MAX_SERVOS = 36;
+const MASTER = 0.7;
 
 /**
  * Schedule one clack on any context (real or offline) at time t.
- * freq: fundamental in Hz. level: 0..1. noise: a short noise AudioBuffer.
+ * voice: an entry of VOICES. freq: fundamental in Hz. level: 0..1. noise: a short noise AudioBuffer.
  * Returns the time the sound has fully died away.
  */
-export function scheduleClack(ctx, out, t, freq, level, noise) {
+export function scheduleClack(ctx, out, t, freq, level, noise, voice = VOICES.wood) {
   const end = t + 0.3;
   const peak = 0.22 * level;
 
   // wood modes: each is a sine with an exponential decay, e^(-t/tau)
-  for (const m of MODES) {
+  for (const m of voice.modes) {
+    if (freq * m.ratio > ctx.sampleRate * 0.4) continue; // keep partials below the audible/Nyquist edge
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = "sine";
@@ -41,9 +36,9 @@ export function scheduleClack(ctx, out, t, freq, level, noise) {
   const tg = ctx.createGain();
   tick.buffer = noise;
   bp.type = "bandpass";
-  bp.frequency.value = Math.min(5200, freq * 6);
-  bp.Q.value = 0.9;
-  tg.gain.value = 1.0 * level;
+  bp.frequency.value = Math.min(voice.tick.maxHz, freq * voice.tick.freqMul);
+  bp.Q.value = voice.tick.q;
+  tg.gain.value = voice.tick.gain * level;
   tick.connect(bp).connect(tg).connect(out);
   tick.start(t);
 
@@ -51,16 +46,51 @@ export function scheduleClack(ctx, out, t, freq, level, noise) {
   const thud = ctx.createOscillator();
   const thg = ctx.createGain();
   thud.type = "sine";
-  thud.frequency.setValueAtTime(THUD.from, t);
-  thud.frequency.exponentialRampToValueAtTime(THUD.to, t + THUD.drop);
+  thud.frequency.setValueAtTime(voice.thud.from, t);
+  thud.frequency.exponentialRampToValueAtTime(voice.thud.to, t + voice.thud.drop);
   thg.gain.setValueAtTime(0.0001, t);
-  thg.gain.linearRampToValueAtTime(peak * THUD.gain, t + 0.003);
-  thg.gain.setTargetAtTime(0, t + 0.003, THUD.tau);
+  thg.gain.linearRampToValueAtTime(peak * voice.thud.gain, t + 0.003);
+  thg.gain.setTargetAtTime(0, t + 0.003, voice.thud.tau);
   thud.connect(thg).connect(out);
   thud.start(t);
   thud.stop(end);
 
   return end;
+}
+
+/**
+ * One tiny motor tick at time t: a very short, quiet band-passed noise burst, sometimes with a
+ * brief motor chirp. A texture, not an event: many of these overlap into a soft patter.
+ */
+export function scheduleServo(ctx, out, t, level, noise, voice = VOICES.wood) {
+  const sv = voice.servo;
+  const src = ctx.createBufferSource();
+  const bp = ctx.createBiquadFilter();
+  const g = ctx.createGain();
+  src.buffer = noise;
+  src.playbackRate.value = 0.8 + Math.random() * 0.6; // stretches the burst to 10-20 ms
+  bp.type = "bandpass";
+  bp.frequency.value = sv.loHz * (sv.hiHz / sv.loHz) ** Math.random(); // log-uniform, so ticks differ
+  bp.Q.value = sv.q;
+  g.gain.value = sv.gain * level;
+  src.connect(bp).connect(g).connect(out);
+  src.start(t);
+  if (Math.random() < sv.whirr) {
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const wg = ctx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(sv.whirrHz, t);
+    osc.frequency.linearRampToValueAtTime(sv.whirrHz * 1.45, t + 0.04);
+    lp.type = "lowpass";
+    lp.frequency.value = sv.whirrHz * 3;
+    wg.gain.setValueAtTime(0.0001, t);
+    wg.gain.linearRampToValueAtTime(0.1 * sv.gain * level, t + 0.008);
+    wg.gain.setTargetAtTime(0, t + 0.012, 0.012);
+    osc.connect(lp).connect(wg).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.07);
+  }
 }
 
 /** A short burst of decaying white noise. */
@@ -79,11 +109,14 @@ export function createAudio() {
   let swellGain = null;
   let swellFilter = null;
   let noise = null;
+  let wet = null;
   let voices = 0;
+  let servos = 0;
+  let voice = VOICES.wood;
 
   const audio = {
     muted: false,
-    stats: { played: 0, dropped: 0 },
+    stats: { played: 0, dropped: 0, servos: 0 },
 
     /** Call from a user gesture (a click), or browsers keep audio silent. */
     async resume() {
@@ -105,8 +138,8 @@ export function createAudio() {
         }
         const reverb = ctx.createConvolver();
         reverb.buffer = ir;
-        const wet = ctx.createGain();
-        wet.gain.value = 0.16;
+        wet = ctx.createGain();
+        wet.gain.value = voice.verb;
         bus = ctx.createGain();
         bus.connect(master);
         bus.connect(reverb).connect(wet).connect(master);
@@ -144,6 +177,17 @@ export function createAudio() {
       return true;
     },
 
+    /** Switch the voice to a material's ("wood", "gold", "gunmetal"). Unknown names fall back to wood. */
+    setMaterial(name) {
+      voice = VOICES[name] ?? VOICES.wood;
+      if (wet) wet.gain.setTargetAtTime(voice.verb, ctx.currentTime, 0.05);
+    },
+
+    /** Lowest pitch of the scale for the current material, in Hz. */
+    get baseHz() {
+      return voice.baseHz;
+    },
+
     setMuted(m) {
       audio.muted = m;
       if (master) master.gain.setTargetAtTime(m ? 0 : MASTER, ctx.currentTime, 0.03);
@@ -156,6 +200,22 @@ export function createAudio() {
       const t = ctx.currentTime;
       swellGain.gain.setTargetAtTime(0.1 * e * e, t, 0.35); // slow to rise and fade, like a wave
       swellFilter.frequency.setTargetAtTime(700 + 1800 * e, t, 0.4);
+    },
+
+    /** One tiny motor tick (see scheduleServo). pan -1..1, level 0..1. Cheap, so there are many. */
+    servo(pan, level) {
+      if (!ctx || audio.muted || ctx.state !== "running") return;
+      if (servos >= MAX_SERVOS) return;
+      servos++;
+      audio.stats.servos++;
+      const out = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+      if (out.pan) out.pan.value = pan;
+      out.connect(bus);
+      scheduleServo(ctx, out, ctx.currentTime, level, noise, voice);
+      setTimeout(() => {
+        servos--;
+        out.disconnect();
+      }, 110);
     },
 
     /** One wooden clack. freq in Hz, pan -1..1, level 0..1. Sometimes a quick double, like a rattle. */
@@ -174,10 +234,10 @@ export function createAudio() {
       // every strike is a little different: small random detune and level
       const f = freq * (1 + (Math.random() - 0.5) * 0.04);
       const l = level * (0.85 + Math.random() * 0.3);
-      let end = scheduleClack(ctx, out, t, f, l, noise);
-      if (Math.random() < 0.22) {
+      let end = scheduleClack(ctx, out, t, f, l, noise, voice);
+      if (Math.random() < voice.double) {
         // the second, softer strike of a quick double: the kokiriko's rattle
-        end = scheduleClack(ctx, out, t + 0.03 + Math.random() * 0.02, f * 1.02, l * 0.6, noise);
+        end = scheduleClack(ctx, out, t + 0.03 + Math.random() * 0.02, f * 1.02, l * 0.6, noise, voice);
       }
       setTimeout(() => {
         voices--;
