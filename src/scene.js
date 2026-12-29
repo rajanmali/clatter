@@ -20,13 +20,14 @@ function woodTexture() {
       const u = x / n;
       const v = y / n;
       // long, nearly straight grain lines with a gentle wave
-      const g = 0.5 + 0.5 * Math.sin(TAU * (5 * u + 0.18 * Math.sin(TAU * v) + 0.06 * Math.sin(TAU * (2 * v + 0.3))));
-      const fine = 0.5 + 0.5 * Math.sin(TAU * (16 * u + 0.12 * Math.sin(TAU * v + 1)));
+      const g = 0.5 + 0.5 * Math.sin(TAU * (3 * u + 0.18 * Math.sin(TAU * v) + 0.06 * Math.sin(TAU * (2 * v + 0.3))));
+      const fine = 0.5 + 0.5 * Math.sin(TAU * (8 * u + 0.12 * Math.sin(TAU * v + 1)));
       const t = 0.58 * g + 0.3 * fine + 0.12 * Math.random();
       const i = (y * n + x) * 4;
-      img.data[i] = 120 + 110 * t;
-      img.data[i + 1] = 78 + 82 * t;
-      img.data[i + 2] = 40 + 52 * t;
+      // low contrast: at small tile sizes the grain must not fight the picture
+      img.data[i] = 158 + 70 * t;
+      img.data[i + 1] = 104 + 50 * t;
+      img.data[i + 2] = 58 + 34 * t;
       img.data[i + 3] = 255;
     }
   }
@@ -78,7 +79,11 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-export function createScene(canvas, cols, rows, materialName = "wood") {
+/**
+ * cols x rows is the square grid; `cells` lists the grid cells that hold a tile (the circle).
+ * Defaults to every cell.
+ */
+export function createScene(canvas, cols, rows, materialName = "wood", cells = null) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -87,8 +92,11 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d0a08);
 
-  const viewH = cols / (window.innerWidth / window.innerHeight); // visible world height
-  const camera = new THREE.PerspectiveCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 500);
+  // the circle (diameter = the smaller grid side, in tiles) is fitted to the smaller screen side with a margin
+  const aspect = window.innerWidth / window.innerHeight;
+  const diameter = Math.min(cols, rows) * TILE;
+  const viewH = diameter / 0.94 / Math.min(1, aspect); // visible world height
+  const camera = new THREE.PerspectiveCamera(FOV, aspect, 0.1, 500);
   const camZ = viewH / 2 / Math.tan((FOV / 2) * (Math.PI / 180));
   camera.position.set(0, 0, camZ);
 
@@ -96,7 +104,7 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
   const light = new THREE.PointLight(0xfff0dc, 2.2, 0, 0);
   light.position.set(0, 0, lightZ);
   scene.add(light);
-  scene.add(new THREE.HemisphereLight(0xffe9d0, 0x2a1b10, 0.45));
+  scene.add(new THREE.HemisphereLight(0xffe9d0, 0x2a1b10, 0.26));
 
   const glow = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: glowTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
@@ -105,8 +113,10 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
   scene.add(glow);
 
   // Tiles: thin slabs with a gap, one instanced mesh.
-  const n = cols * rows;
-  const geo = new RoundedBoxGeometry(TILE * 0.93, TILE * 0.93, TILE * 0.4, 3, TILE * 0.16);
+  if (!cells) cells = Int32Array.from({ length: cols * rows }, (_, i) => i);
+  const n = cells.length;
+  // one bevel segment is enough at this size, and keeps ten thousand tiles cheap
+  const geo = new RoundedBoxGeometry(TILE * 0.965, TILE * 0.965, TILE * 0.4, 1, TILE * 0.16);
   const offsets = new Float32Array(n * 2);
   for (let i = 0; i < n * 2; i++) offsets[i] = Math.random();
   geo.setAttribute("aUvOffset", new THREE.InstancedBufferAttribute(offsets, 2));
@@ -135,6 +145,7 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
     mat.roughness = m.roughness;
     mat.envMapIntensity = m.env;
     mat.needsUpdate = true;
+    bezelMat.color.copy(bezelColor.set(m.bezel));
     for (let i = 0; i < n; i++) {
       shade(m, seeds[3 * i], seeds[3 * i + 1], seeds[3 * i + 2], hsl);
       color.setHSL(hsl.h, hsl.s, hsl.l);
@@ -142,6 +153,14 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
     }
     mesh.instanceColor.needsUpdate = true;
   }
+  // a rounded rim around the circle: frames it and hides the stair-stepped edge of the tiles
+  const rimR = diameter / 2 + 0.2;
+  const bezelMat = new THREE.MeshStandardMaterial({ envMap, color: 0x2b1a0e, roughness: 0.55, metalness: 0.3, envMapIntensity: 0.4 });
+  const bezel = new THREE.Mesh(new THREE.TorusGeometry(rimR, 0.85, 20, 220), bezelMat);
+  bezel.position.z = 0.1;
+  scene.add(bezel);
+  const bezelColor = new THREE.Color();
+
   setMaterial(materialName);
   scene.add(mesh);
 
@@ -164,8 +183,9 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
 
   return {
     tile: TILE,
-    halfW: (cols * TILE) / 2,
+    halfW: (viewH * aspect) / 2,
     halfH: viewH / 2,
+    radius: diameter / 2,
     lightZ,
     resize,
     setMaterial,
@@ -173,16 +193,16 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
     render(pos, lightX, lightY) {
       light.position.set(lightX, lightY, lightZ);
       glow.position.set(lightX, lightY, 2);
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const i = r * cols + c;
-          // normal leans along +x when rotating about +y; along +y when rotating about -x
-          e.set(-pos[2 * i + 1], pos[2 * i], 0);
-          q.setFromEuler(e);
-          p.set(x0 + c * TILE, y0 - r * TILE, 0);
-          m.compose(p, q, s);
-          mesh.setMatrixAt(i, m);
-        }
+      for (let k = 0; k < n; k++) {
+        const i = cells[k];
+        const c = i % cols;
+        const r = (i / cols) | 0;
+        // normal leans along +x when rotating about +y; along +y when rotating about -x
+        e.set(-pos[2 * i + 1], pos[2 * i], 0);
+        q.setFromEuler(e);
+        p.set(x0 + c * TILE, y0 - r * TILE, 0);
+        m.compose(p, q, s);
+        mesh.setMatrixAt(k, m);
       }
       mesh.instanceMatrix.needsUpdate = true;
       renderer.render(scene, camera);
@@ -194,6 +214,8 @@ export function createScene(canvas, cols, rows, materialName = "wood") {
       envMap.dispose();
       mat.dispose();
       mesh.dispose();
+      bezel.geometry.dispose();
+      bezelMat.dispose();
       renderer.dispose();
     },
   };

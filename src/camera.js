@@ -54,10 +54,46 @@ export function createDemoSource() {
       blob(w / 2 + Math.cos(t * 0.9) * 90, h / 2 + Math.sin(t * 1.3) * 55, 70, 255);
       blob(w / 2 + Math.cos(t * 0.5 + 2) * 110, h / 2 + Math.sin(t * 0.7 + 1) * 70, 50, 190);
       blob(w / 2, h / 2, 40, 120);
+      // a stylised face that sways, so there are real features (eyes, brows, nose, mouth) to resolve
+      const fx = w / 2 + Math.sin(t * 0.7) * 22;
+      const fy = h / 2 + Math.cos(t * 0.5) * 8;
+      const tilt = Math.sin(t * 0.6) * 0.12;
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(tilt);
+      const head = ctx.createRadialGradient(-12, -18, 6, 0, 0, 78);
+      head.addColorStop(0, "rgb(235,235,235)");
+      head.addColorStop(1, "rgb(140,140,140)");
+      ctx.fillStyle = head;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 50, 66, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgb(30,30,30)"; // brows
+      ctx.fillRect(-32, -30, 22, 5);
+      ctx.fillRect(10, -30, 22, 5);
+      ctx.fillStyle = "rgb(20,20,20)"; // eyes
+      const blink = Math.sin(t * 1.3) > 0.96 ? 1 : 7;
+      ctx.beginPath();
+      ctx.ellipse(-20, -14, 9, blink, 0, 0, Math.PI * 2);
+      ctx.ellipse(20, -14, 9, blink, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(90,90,90,0.8)"; // nose
+      ctx.beginPath();
+      ctx.moveTo(0, -8);
+      ctx.lineTo(-9, 16);
+      ctx.lineTo(9, 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgb(40,40,40)"; // mouth
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 30, 18 + Math.sin(t * 1.1) * 4, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
       // a sweeping bar, so there is fast motion to hear and see
       const bx = ((t * 80) % (w + 60)) - 30;
-      ctx.fillStyle = "rgba(255,255,255,0.85)";
-      ctx.fillRect(bx, 0, 14, h);
+      ctx.fillStyle = "rgba(255,255,255,0.25)";
+      ctx.fillRect(bx, 0, 10, h);
     },
     stop() {},
   };

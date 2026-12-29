@@ -24,9 +24,9 @@ Keep all three. Do not add features that dilute them. Ideas for later (not in v1
 ## Layout
 
 - `index.html`, `style.css` — page, start overlay and settings panel (sound, light control, demo/camera, and material when added).
-- `src/core.js` — pure logic (spring step, tilt targets, brightness normalising, scale mapping). No DOM, no Three.js. All of it is unit tested.
+- `src/core.js` — pure logic (spring step, tilt targets, brightness normalising, scale mapping). The tiles form a circle (`circleMask`) on a square grid of 72 to 120 tiles across (`gridFor`), dense enough to make out a face; springs and tilt skip cells outside the circle. No DOM, no Three.js. All of it is unit tested.
 - `src/camera.js` — camera and demo source, sampling frames to a brightness grid.
-- `src/scene.js` — Three.js scene, tiles, light.
+- `src/scene.js` — Three.js scene: instanced tiles in a circle with a rim, and the light.
 - `src/audio.js` — clack voices.
 - `src/main.js` — wiring and the frame loop.
 

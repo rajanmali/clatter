@@ -1,11 +1,11 @@
-import { gridFor, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickMoving, motionEnergy } from "./core.js";
+import { gridFor, circleMask, contrastCurve, percentiles, followRange, normalise, tiltTargets, stepSprings, pentatonicFreq, pickMoving, motionEnergy } from "./core.js";
 import { openCamera, createDemoSource, createSampler } from "./camera.js";
 import { createScene } from "./scene.js";
 import { createAudio } from "./audio.js";
 import { MATERIALS } from "./materials.js";
 
-const SPRING = { stiffness: 170, damping: 8.5, coupling: 45 };
-const MAX_TILT = 0.45; // radians
+const SPRING = { stiffness: 170, damping: 8.5, coupling: 120 }; // coupling is higher now that tiles are small, so ripples still travel
+const CONTRAST = 0.85; // 0..1, how strongly mid-tones are pushed apart
 const CLACK_THRESHOLD = 0.9; // tile speed (rad/s) needed to be heard
 const CLACK_COOLDOWN = 0.25; // seconds before the same tile can sound again
 const CLACK_MAX_RATE = 8; // at most this many individual clacks per second, however busy
@@ -51,12 +51,16 @@ let usingTilt = false;
 function build() {
   engine?.dispose();
   const { cols, rows } = gridFor(window.innerWidth, window.innerHeight);
-  const view = createScene(canvas, cols, rows, materialName);
+  const mask = circleMask(cols, rows);
+  const view = createScene(canvas, cols, rows, materialName, mask.cells);
   const n = cols * rows;
   engine = {
     cols,
     rows,
     view,
+    active: mask.active,
+    cells: mask.cells,
+    inCircle: new Float32Array(mask.count), // luma of just the tiles in the circle, for the range
     sampler: createSampler(cols, rows),
     pos: new Float32Array(n * 2),
     vel: new Float32Array(n * 2),
@@ -68,8 +72,8 @@ function build() {
     dispose: () => view.dispose(),
   };
   // rest with the light up and to the left, like a window
-  home.x = -view.halfW * 0.35;
-  home.y = view.halfH * 0.4;
+  home.x = -view.radius * 0.35;
+  home.y = view.radius * 0.4;
   light.tx = light.x = home.x;
   light.ty = light.y = home.y;
 }
@@ -120,24 +124,30 @@ function frame(now) {
   source.update(now / 1000);
   const luma = engine.sampler.sample(source);
 
-  percentiles(luma, 0.05, 0.95, engine.pct);
+  // work out the dark and bright ends from the tiles that are actually in the circle
+  const { cells, inCircle } = engine;
+  for (let k = 0; k < cells.length; k++) inCircle[k] = luma[cells[k]];
+  percentiles(inCircle, 0.05, 0.95, engine.pct);
   followRange(engine.range, engine.pct[0], engine.pct[1], 0.05);
   const { lo, hi } = engine.range;
   const bright = luma; // normalise in place
-  for (let i = 0; i < bright.length; i++) bright[i] = normalise(bright[i], lo, hi);
+  for (let k = 0; k < cells.length; k++) {
+    const i = cells[k];
+    bright[i] = contrastCurve(normalise(bright[i], lo, hi), CONTRAST); // S-curve keeps facial features apart
+  }
 
   const ease = 1 - Math.exp(-dt * 8);
   light.x += (light.tx - light.x) * ease;
   light.y += (light.ty - light.y) * ease;
 
   const v = engine.view;
-  tiltTargets(bright, engine.cols, engine.rows, v.tile, light, MAX_TILT, engine.target);
-  stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING);
+  tiltTargets(bright, engine.cols, engine.rows, v.tile, light, (MATERIALS[materialName] ?? MATERIALS.wood).tilt, engine.target, engine.active);
+  stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING, engine.active);
   v.render(engine.pos, light.x, light.y);
 
   // sound: a wave-like swell for the whole surface, plus a few individual clacks
   const n = engine.cols * engine.rows;
-  const energy = motionEnergy(engine.vel, n);
+  const energy = motionEnergy(engine.vel, n, cells.length);
   const level = Math.max(0, Math.min(1, (energy - ENERGY_FLOOR) / (ENERGY_FULL - ENERGY_FLOOR)));
   audio.swell(level);
   servoBudget = Math.min(8, servoBudget + level * SERVO_MAX_RATE * dt);
@@ -269,4 +279,4 @@ requestAnimationFrame(frame);
 // ?demo skips the prompt, handy for testing without a camera
 if (new URLSearchParams(location.search).has("demo")) start(true);
 
-if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home, energy: () => motionEnergy(engine.vel, engine.cols * engine.rows) };
+if (new URLSearchParams(location.search).has("debug")) window.__clatter = { audio, light, home, energy: () => motionEnergy(engine.vel, engine.cols * engine.rows, engine.cells.length), engine: () => engine };
