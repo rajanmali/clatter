@@ -51,7 +51,7 @@ export const VOICES = {
       { ratio: 5.4, gain: 0.35, tau: 0.02 },
       { ratio: 8.93, gain: 0.2, tau: 0.011 },
     ],
-    tick: { freqMul: 8, maxHz: 8000, q: 1.5, gain: 1.1 },
+    tick: { freqMul: 8, maxHz: 8000, q: 1.5, gain: 0.95 },
     thud: { from: 140, to: 85, drop: 0.04, tau: 0.03, gain: 0.12 },
     baseHz: 640,
     double: 0.3,

@@ -147,7 +147,7 @@ function frame(now) {
     if (j < 0) break;
     engine.untilServo[j] = now / 1000 + SERVO_COOLDOWN;
     const speed = Math.hypot(engine.vel[2 * j], engine.vel[2 * j + 1]);
-    audio.servo(((j % engine.cols) / (engine.cols - 1)) * 1.8 - 0.9, Math.min(1, 0.3 + speed / 4));
+    audio.servo(((j % engine.cols) / Math.max(1, engine.cols - 1)) * 1.8 - 0.9, Math.min(1, 0.3 + speed / 4));
   }
   clackBudget = Math.min(2, clackBudget + Math.min(CLACK_MAX_RATE, level * 14) * dt);
   while (clackBudget >= 1) {
@@ -157,7 +157,7 @@ function frame(now) {
     engine.until[i] = now / 1000 + CLACK_COOLDOWN;
     const col = i % engine.cols;
     const speed = Math.hypot(engine.vel[2 * i], engine.vel[2 * i + 1]);
-    audio.clack(pentatonicFreq(Math.floor((col / engine.cols) * NOTES), audio.baseHz), (col / (engine.cols - 1)) * 1.4 - 0.7, Math.min(1, 0.35 + speed / 5));
+    audio.clack(pentatonicFreq(Math.floor((col / engine.cols) * NOTES), audio.baseHz), (col / Math.max(1, engine.cols - 1)) * 1.4 - 0.7, Math.min(1, 0.35 + speed / 5));
   }
 }
 
