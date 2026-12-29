@@ -1,14 +1,14 @@
 # Clatter — Claude Instructions
 
-**Project:** A webcam mirror made of springy wooden tiles. It is inspired by Daniel Rozin's *Wooden Mirror* (1999) but is not a copy. It runs in the browser on a laptop webcam or a phone's front camera.
+**Project:** A webcam mirror made of springy tiles in wood, gold or gunmetal. It is inspired by Daniel Rozin's *Wooden Mirror* (1999) but is not a copy. It runs in the browser on a laptop webcam or a phone's front camera.
 
 ## What makes it different from Rozin's piece
 
 1. **Inertia.** Each tile is a damped spring on two axes, not a direct brightness-to-angle mapping. Movement ripples and overshoots, and the surface settles when you stay still.
-2. **Sound.** Fast tiles clack. Pitch comes from a pentatonic scale by position, pan by column. You hear yourself move.
+2. **Sound.** A dense, quiet patter of tiny motor ticks (after Rozin's own description of his mirror) with tactile clacks on top, a distinct voice per material. Pitch comes from a pentatonic scale by position, pan by column. Everything scales with how much you move. There is deliberately no continuous noise or "wave" layer. See `docs/SOUND.md` before changing the sound: it separates what is sourced from what is judgement.
 3. **Movable light.** The tiles are real 3D objects lit by a light. Tiles lean toward or away from it, so the portrait changes with it. The light rests at a fixed spot; the user opts in to moving it (pointer, or phone tilt) with the "Light follows pointer or phone tilt" switch in the settings panel.
 
-Keep all three. Do not add features that dilute them. Ideas for later (not in v1): memory/long exposure, adaptive tile resolution.
+Keep all three. Do not add features that dilute them. Ideas for later: memory/long exposure, adaptive tile resolution.
 
 ## Stack
 
@@ -18,16 +18,18 @@ Keep all three. Do not add features that dilute them. Ideas for later (not in v1
 | Language | Plain ES modules, no build step, no framework |
 | Camera | `getUserMedia`, `facingMode: "user"` |
 | Audio | Web Audio API |
-| Tests | `node --test` on the pure logic in `src/core.js` |
+| Tests | `node --test` on the pure logic in `src/core.js`, `src/materials.js` and `src/voices.js` |
 | Hosting | GitHub Pages (HTTPS is required for the camera on phones) |
 
 ## Layout
 
-- `index.html`, `style.css` — page, start overlay and settings panel (sound, light control, demo/camera, and material when added).
+- `index.html`, `style.css` — page, start overlay and settings panel (material, sound, light control, demo/camera).
 - `src/core.js` — pure logic (spring step, tilt targets, brightness normalising, scale mapping). The tiles form a circle (`circleMask`) on a square grid of 72 to 120 tiles across (`gridFor`), dense enough to make out a face; springs and tilt skip cells outside the circle. No DOM, no Three.js. All of it is unit tested.
 - `src/camera.js` — camera and demo source, sampling frames to a brightness grid.
 - `src/scene.js` — Three.js scene: instanced tiles in a circle with a rim, and the light.
-- `src/audio.js` — clack voices.
+- `src/materials.js` — wood, gold and gunmetal looks (colour, finish, tilt range, rim) and the per-tile shade variance. Pure data.
+- `src/voices.js` — the sound of each material (clack modes, tick, thud, base pitch, servo patter). Pure data.
+- `src/audio.js` — Web Audio: schedules servo ticks and clacks from those voices.
 - `src/main.js` — wiring and the frame loop.
 
 ## Rules
@@ -37,6 +39,8 @@ Keep all three. Do not add features that dilute them. Ideas for later (not in v1
 - Camera frames never leave the device. No network calls other than loading Three.js. No analytics.
 - There must be a working fallback when the camera is denied or missing (the demo source).
 - Keep the frame loop allocation-free (reuse typed arrays and objects).
+- Sound changes: measure by rendering offline (`scheduleClack` and `scheduleServo` take any audio context) and record numbers in `docs/SOUND.md`; do not tune by guesswork. Say plainly what you could not hear.
+- Add `?debug` to the page URL to get `window.__clatter` for tests.
 - This repo is public. No secrets or personal details in any file, commit or issue.
 
 ## Workflow
