@@ -83,11 +83,22 @@ function glowTexture() {
  * cols x rows is the square grid; `cells` lists the grid cells that hold a tile (the circle).
  * Defaults to every cell.
  */
+// One renderer for the life of the page. Rebuilding the scene (on resize) must not make a second
+// renderer on the same canvas: it shares the WebGL context, and its cached state drifts out of step
+// with the first one's.
+let sharedRenderer = null;
+function getRenderer(canvas) {
+  if (!sharedRenderer) {
+    sharedRenderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    sharedRenderer.toneMappingExposure = 1.0;
+  }
+  sharedRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  return sharedRenderer;
+}
+
 export function createScene(canvas, cols, rows, materialName = "wood", cells = null) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.0;
+  const renderer = getRenderer(canvas);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0d0a08);
@@ -216,7 +227,7 @@ export function createScene(canvas, cols, rows, materialName = "wood", cells = n
       mesh.dispose();
       bezel.geometry.dispose();
       bezelMat.dispose();
-      renderer.dispose();
+      // the renderer is shared and lives on
     },
   };
 }
