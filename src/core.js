@@ -69,9 +69,9 @@ export function normalise(v, lo, hi) {
  * `tile`. For brightness b (0..1) a tile leans toward the light by up to
  * `maxTilt` radians when bright, and away from it when dark. `target` holds
  * interleaved (x, y) tilt per tile; the tilt direction is the direction to the
- * light in the mirror plane.
+ * light in the mirror plane. If `active` (1 byte per cell) is given, cells outside it are left at 0.
  */
-export function tiltTargets(bright, cols, rows, tile, light, maxTilt, target) {
+export function tiltTargets(bright, cols, rows, tile, light, maxTilt, target, active = null) {
   const eps = tile * 1.5; // softens the direction right under the light
   const x0 = -((cols - 1) / 2) * tile;
   const y0 = ((rows - 1) / 2) * tile;
@@ -80,6 +80,7 @@ export function tiltTargets(bright, cols, rows, tile, light, maxTilt, target) {
     const dy = light.y - py;
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
+      if (active && !active[i]) continue;
       const dx = light.x - (x0 + c * tile);
       const inv = 1 / Math.sqrt(dx * dx + dy * dy + eps * eps);
       const s = (bright[i] - 0.5) * 2 * maxTilt;
@@ -95,20 +96,27 @@ export function tiltTargets(bright, cols, rows, tile, light, maxTilt, target) {
  * Each tile is a damped spring toward its target, plus a small pull toward the
  * average of its four neighbours so motion spreads as ripples.
  * Semi-implicit Euler; dt is clamped so a tab switch cannot blow it up.
+ * With an `active` mask, cells outside it are skipped, and a neighbour outside it counts as a wall
+ * (it contributes the tile's own value), exactly like the edge of the grid.
  */
-export function stepSprings(pos, vel, target, cols, rows, dt, p) {
+export function stepSprings(pos, vel, target, cols, rows, dt, p, active = null) {
   const h = dt > 1 / 30 ? 1 / 30 : dt;
   const { stiffness, damping, coupling } = p;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
+      if (active && !active[i]) continue;
+      const hasL = c > 0 && (!active || active[i - 1] === 1);
+      const hasR = c < cols - 1 && (!active || active[i + 1] === 1);
+      const hasU = r > 0 && (!active || active[i - cols] === 1);
+      const hasD = r < rows - 1 && (!active || active[i + cols] === 1);
       for (let a = 0; a < 2; a++) {
         const k = 2 * i + a;
         const here = pos[k];
-        const l = c > 0 ? pos[k - 2] : here;
-        const rt = c < cols - 1 ? pos[k + 2] : here;
-        const u = r > 0 ? pos[k - 2 * cols] : here;
-        const d = r < rows - 1 ? pos[k + 2 * cols] : here;
+        const l = hasL ? pos[k - 2] : here;
+        const rt = hasR ? pos[k + 2] : here;
+        const u = hasU ? pos[k - 2 * cols] : here;
+        const d = hasD ? pos[k + 2 * cols] : here;
         const neighbours = (l + rt + u + d) * 0.25 - here;
         const acc = stiffness * (target[k] - here) + coupling * neighbours - damping * vel[k];
         vel[k] += acc * h;
@@ -148,23 +156,57 @@ export function pickMoving(vel, n, until, now, threshold, rand = Math.random) {
   return chosen;
 }
 
-/** Mean tile speed (rad/s). A cheap measure of how much the whole surface is moving. */
-export function motionEnergy(vel, n) {
+/** Mean tile speed (rad/s) over `count` tiles (default all `n`). How much the whole surface is moving. */
+export function motionEnergy(vel, n, count = n) {
   let sum = 0;
   for (let i = 0; i < n; i++) {
     const vx = vel[2 * i];
     const vy = vel[2 * i + 1];
     sum += Math.sqrt(vx * vx + vy * vy);
   }
-  return n ? sum / n : 0;
+  return count ? sum / count : 0;
 }
 
 /**
- * Pick a tile grid that fills the viewport. Tiles are about 30px wide, with
- * at least 16 and at most 48 columns; rows are rounded up so nothing is left bare.
+ * Pick the tile grid. The mirror is a circle that fits the smaller side of the screen, so the grid is
+ * square: `cols` tiles across its diameter. About 7.5 px per tile, between 72 and 120 tiles across, so
+ * a face has enough tiles to be recognised.
  */
 export function gridFor(width, height) {
-  const cols = Math.max(16, Math.min(48, Math.round(width / 30)));
-  const rows = Math.max(1, Math.ceil(cols / (width / height)));
-  return { cols, rows };
+  const cols = Math.max(72, Math.min(120, Math.round(Math.min(width, height) / 7.5)));
+  return { cols, rows: cols };
+}
+
+/**
+ * Which cells of a cols x rows grid lie inside the inscribed circle (cell centres within radius
+ * `fill` x half the smaller side). Returns `active` (1 byte per cell), `cells` (indices of active cells)
+ * and `count`.
+ */
+export function circleMask(cols, rows, fill = 1) {
+  const n = cols * rows;
+  const active = new Uint8Array(n);
+  const cx = (cols - 1) / 2;
+  const cy = (rows - 1) / 2;
+  const R = (Math.min(cols, rows) / 2) * fill;
+  let count = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if ((c - cx) ** 2 + (r - cy) ** 2 <= R * R) {
+        active[r * cols + c] = 1;
+        count++;
+      }
+    }
+  }
+  const cells = new Int32Array(count);
+  for (let i = 0, k = 0; i < n; i++) if (active[i]) cells[k++] = i;
+  return { active, cells, count };
+}
+
+/**
+ * A gentle S-curve on brightness (0..1) that pulls mid-tones apart so faces keep their shape.
+ * amount 0 leaves it alone; 1 is the full smoothstep.
+ */
+export function contrastCurve(b, amount) {
+  const s = b * b * (3 - 2 * b);
+  return b + (s - b) * amount;
 }
