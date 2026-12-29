@@ -1,6 +1,6 @@
-// Wooden clacks, inspired by the kokiriko (Japanese bamboo clappers). Two layers:
-//   clack  a dry, bright strike: a few damped wood modes, a noise tick, and a small low thud
-//   swell  a quiet wooden rustle that rises and falls with how much the surface moves
+// Two layers, after Rozin's description of his mirror and the kokiriko (Japanese bamboo clappers):
+//   servo  a dense, quiet patter of tiny motor ticks (a texture)
+//   clack  a dry, bright wooden strike: a few damped wood modes, a noise tick, and a small low thud
 import { VOICES } from "./voices.js";
 
 const MAX_VOICES = 14;
@@ -106,8 +106,6 @@ export function createAudio() {
   let ctx = null;
   let master = null;
   let bus = null;
-  let swellGain = null;
-  let swellFilter = null;
   let noise = null;
   let wet = null;
   let voices = 0;
@@ -145,33 +143,6 @@ export function createAudio() {
         bus.connect(reverb).connect(wet).connect(master);
 
         noise = makeNoise(ctx);
-
-        // swell: looping noise through a band-pass, a soft wooden rustle that follows the motion
-        const loopLen = ctx.sampleRate * 3;
-        const nb = ctx.createBuffer(2, loopLen, ctx.sampleRate);
-        for (let c = 0; c < 2; c++) {
-          const d = nb.getChannelData(c);
-          for (let i = 0; i < loopLen; i++) d[i] = Math.random() * 2 - 1;
-        }
-        const src = ctx.createBufferSource();
-        src.buffer = nb;
-        src.loop = true;
-        swellFilter = ctx.createBiquadFilter();
-        swellFilter.type = "bandpass";
-        swellFilter.frequency.value = 900;
-        swellFilter.Q.value = 0.7;
-        const wobble = ctx.createGain();
-        wobble.gain.value = 0.7;
-        const lfo = ctx.createOscillator(); // one slow swell every ~8 seconds
-        lfo.frequency.value = 0.12;
-        const lfoDepth = ctx.createGain();
-        lfoDepth.gain.value = 0.3;
-        lfo.connect(lfoDepth).connect(wobble.gain);
-        swellGain = ctx.createGain();
-        swellGain.gain.value = 0;
-        src.connect(swellFilter).connect(wobble).connect(swellGain).connect(master);
-        src.start();
-        lfo.start();
       }
       if (ctx.state !== "running") await ctx.resume();
       return true;
@@ -191,15 +162,6 @@ export function createAudio() {
     setMuted(m) {
       audio.muted = m;
       if (master) master.gain.setTargetAtTime(m ? 0 : MASTER, ctx.currentTime, 0.03);
-    },
-
-    /** energy 0..1: how much the whole surface is moving. Call every frame. */
-    swell(energy) {
-      if (!ctx || ctx.state !== "running") return;
-      const e = energy < 0 ? 0 : energy > 1 ? 1 : energy;
-      const t = ctx.currentTime;
-      swellGain.gain.setTargetAtTime(0.1 * e * e, t, 0.35); // slow to rise and fade, like a wave
-      swellFilter.frequency.setTargetAtTime(700 + 1800 * e, t, 0.4);
     },
 
     /** One tiny motor tick (see scheduleServo). pan -1..1, level 0..1. Cheap, so there are many. */

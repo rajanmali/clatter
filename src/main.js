@@ -145,11 +145,10 @@ function frame(now) {
   stepSprings(engine.pos, engine.vel, engine.target, engine.cols, engine.rows, dt, SPRING, engine.active);
   v.render(engine.pos, light.x, light.y);
 
-  // sound: a wave-like swell for the whole surface, plus a few individual clacks
+  // sound: a dense patter of tiny motor ticks, plus a few individual clacks
   const n = engine.cols * engine.rows;
   const energy = motionEnergy(engine.vel, n, cells.length);
   const level = Math.max(0, Math.min(1, (energy - ENERGY_FLOOR) / (ENERGY_FULL - ENERGY_FLOOR)));
-  audio.swell(level);
   servoBudget = Math.min(8, servoBudget + level * SERVO_MAX_RATE * dt);
   while (servoBudget >= 1) {
     servoBudget -= 1;
