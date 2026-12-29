@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MODES, THUD } from "../src/audio.js";
+import { VOICES } from "../src/voices.js";
+
+const MODES = VOICES.wood.modes;
+const THUD = VOICES.wood.thud;
 
 test("wood modes follow the free-free bar ratios and die away faster going up", () => {
   assert.deepEqual(

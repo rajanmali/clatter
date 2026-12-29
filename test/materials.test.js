@@ -8,6 +8,8 @@ test("there are three materials: wood, gold and gunmetal", () => {
     assert.ok(m.label && m.texture);
     assert.ok(m.metalness >= 0 && m.metalness <= 1);
     assert.ok(m.roughness > 0 && m.roughness <= 1);
+    assert.ok(m.tilt > 0.2 && m.tilt < 0.9, `${m.label} tilt`);
+    assert.match(m.bezel, /^#[0-9a-f]{6}$/i);
   }
 });
 
